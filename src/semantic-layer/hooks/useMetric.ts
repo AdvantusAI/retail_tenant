@@ -134,6 +134,11 @@ export function useMetric(
               };
             },
             format: (value: number) => {
+              // Handle null/undefined/NaN values
+              if (value === null || value === undefined || isNaN(value)) {
+                return '0';
+              }
+              
               const decimals = data.metric_definition.format_decimals || 0;
               switch (data.metric_definition.format_type) {
                 case 'currency':
@@ -205,7 +210,8 @@ export function useMetric(
     },
     enabled: options.enabled !== false && (isUUID ? !!customMetric : !!metric) && !isLoadingCustom,
     refetchInterval: refreshInterval,
-    staleTime: realtimeEnabled ? 0 : 5 * 60 * 1000, // 5 minutes if not realtime
+    staleTime: realtimeEnabled ? 0 : 30 * 60 * 1000, // 30 minutes if not realtime (increased from 5)
+    gcTime: 60 * 60 * 1000, // Keep in cache for 1 hour (formerly cacheTime)
   });
 
   // Setup Supabase real-time subscription

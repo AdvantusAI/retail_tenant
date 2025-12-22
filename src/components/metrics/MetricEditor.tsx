@@ -98,9 +98,11 @@ export function MetricEditor({ metricId, onSave, onCancel }: MetricEditorProps) 
       const sql = buildSQL();
       console.log('[MetricEditor] Testing query:', sql);
 
-      const { data, error } = await supabase.schema('m8_schema').rpc('execute_semantic_query' as any, {
-        query_sql: sql
-      });
+      const { data, error } = await supabase
+        .schema('m8_schema' as any)
+        .rpc('execute_semantic_query' as any, {
+          query_sql: sql
+        });
 
       if (error) {
         console.error('[MetricEditor] Query error:', error);

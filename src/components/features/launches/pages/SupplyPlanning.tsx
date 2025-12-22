@@ -75,7 +75,7 @@ export default function SupplyPlanning() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Planificación de Suministro NPI</h1>
+          <h1 className="text-3xl font-bold text-foreground">Planificación de Suministro</h1>
           <p className="text-muted-foreground mt-1">
             Gestiona planes de suministro para nuevas introducciones de productos
           </p>

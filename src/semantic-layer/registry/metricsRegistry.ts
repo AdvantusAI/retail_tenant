@@ -61,10 +61,14 @@ export const metricsRegistry: Record<string, MetricDefinition> = {
       groupBy: ['product_id', 'location_node_id', 'time_bucket'],
       where: buildWhereClause(filters, 'time_bucket'),
       orderBy: ['time_bucket DESC'],
-      timeColumn: 'time_bucket'
+      timeColumn: 'time_bucket',
+      limit: 1000 // Limit to prevent excessive data retrieval
     }),
 
-    format: (value: number) => value.toLocaleString('es-MX', { maximumFractionDigits: 1 }),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0';
+      return value.toLocaleString('es-MX', { maximumFractionDigits: 1 });
+    },
     dimensions: ['product', 'location', 'time'],
 
     realtime: {
@@ -107,11 +111,15 @@ export const metricsRegistry: Record<string, MetricDefinition> = {
           }
         ],
         groupBy: ['ci.location_node_id', 'ci.product_id'],
-        where: whereClause
+        where: whereClause,
+        limit: 1000 // Limit to prevent excessive data retrieval
       };
     },
 
-    format: (value: number) => value.toFixed(2),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0.00';
+      return value.toFixed(2);
+    },
     dimensions: ['product', 'location', 'time'],
 
     realtime: {
@@ -142,10 +150,14 @@ export const metricsRegistry: Record<string, MetricDefinition> = {
       groupBy: ['product_id', 'location_node_id', 'time_bucket'],
       where: buildWhereClause(filters, 'time_bucket'),
       orderBy: ['time_bucket DESC'],
-      timeColumn: 'time_bucket'
+      timeColumn: 'time_bucket',
+      limit: 1000 // Limit to prevent excessive data retrieval
     }),
 
-    format: (value: number) => value.toLocaleString('es-MX', { maximumFractionDigits: 0 }),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0';
+      return value.toLocaleString('es-MX', { maximumFractionDigits: 0 });
+    },
     dimensions: ['product', 'location', 'time'],
 
     realtime: {
@@ -177,10 +189,14 @@ export const metricsRegistry: Record<string, MetricDefinition> = {
       groupBy: ['fs.product_id', 'fs.location_node_id', 'fs.time_bucket'],
       where: buildWhereClause(filters, 'time_bucket'),
       orderBy: ['fs.time_bucket DESC'],
-      timeColumn: 'time_bucket'
+      timeColumn: 'time_bucket',
+      limit: 1000 // Limit to prevent excessive data retrieval
     }),
 
-    format: (value: number) => value.toLocaleString('es-MX', { maximumFractionDigits: 1 }),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0';
+      return value.toLocaleString('es-MX', { maximumFractionDigits: 1 });
+    },
     dimensions: ['product', 'location', 'time'],
 
     realtime: {
@@ -223,11 +239,15 @@ export const metricsRegistry: Record<string, MetricDefinition> = {
           }
         ],
         groupBy: ['ci.product_id', 'ci.location_node_id', 'ci.quantity_on_hand'],
-        where: whereClause
+        where: whereClause,
+        limit: 1000 // Limit to prevent excessive data retrieval
       };
     },
 
-    format: (value: number) => `${value.toFixed(1)} días`,
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0.0 días';
+      return `${value.toFixed(1)} días`;
+    },
     dimensions: ['product', 'location'],
 
     realtime: {

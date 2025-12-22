@@ -22,10 +22,20 @@ export interface GridPosition {
   minH?: number;
 }
 
+export interface MetricSeries {
+  metricId: string;
+  name?: string; // Display name for the series (defaults to metric name)
+  color?: string; // Color for this series (overrides chartConfig.colors)
+  yAxisId?: string; // For dual-axis charts ('left' | 'right')
+  chartType?: ChartType; // Type of visualization for this series (line, bar, area)
+}
+
 export interface WidgetConfig {
   id: string;
   title?: string;
-  metricId: string;
+  metricId: string; // Legacy: single metric (for backward compatibility)
+  metricIds?: MetricSeries[]; // New: multiple metrics/series support
+  
   chartType: ChartType;
 
   // Data configuration

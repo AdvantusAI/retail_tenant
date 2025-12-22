@@ -46,36 +46,25 @@ export function DimensionFilter({ dimension, value, onChange, label }: Dimension
   const { data: items, isLoading } = useQuery({
     queryKey: ['dimension-values', dimension],
     queryFn: async () => {
-      // Special case for locations - use custom query
+      // Special case for locations - use warehouse view
       if (dimension === 'location') {
-        const sql = `
-          SELECT
-            node.id,
-            node.description,
-            node.node_code,
-            node.node_code || ' - ' || node.description as display_name
-          FROM m8_schema.supply_network_nodes node
-          JOIN m8_schema.supply_network_node_types type ON node.node_type_id = type.id
-          WHERE type.type_code = 'Warehouse'
-          ORDER BY node.node_code
-          LIMIT 100
-        `;
-
-        const { data, error } = await (supabase as any).schema('m8_schema').rpc('execute_semantic_query' as any, {
-          query_sql: sql
-        });
+        const { data, error } = await supabase
+          .schema('m8_schema' as any)
+          .from('v_warehouse_node' as any)
+          .select('ocation_id, description, node_code')
+          .order('node_code')
+          .limit(100);
 
         if (error) {
           console.error('Error loading locations:', error);
           return [];
         }
 
-        // Parse RPC results
         return (data || []).map((row: any) => ({
-          [config.idColumn]: row.result?.id || row.id,
-          [config.displayColumn]: row.result?.display_name || row.display_name,
-          node_code: row.result?.node_code || row.node_code,
-          description: row.result?.description || row.description
+          [config.idColumn]: row.id,
+          [config.displayColumn]: row.display_name || `${row.node_code} - ${row.description}`,
+          node_code: row.node_code,
+          description: row.description
         }));
       }
 

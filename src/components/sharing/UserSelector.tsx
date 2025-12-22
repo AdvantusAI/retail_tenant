@@ -22,18 +22,25 @@ export function UserSelector({ value, onChange, excludeUserIds = [] }: UserSelec
   const { data: users, isLoading } = useQuery({
     queryKey: ['users-for-sharing'],
     queryFn: async () => {
+      // ab_user está en schema public según la tabla que compartiste
       const { data, error } = await supabase
-        .schema('m8_schema' as any)
-        .from('user_profiles' as any)
-        .select('id, full_name, email')
-        .order('full_name');
+        .schema('public' as any)
+        .from('ab_user' as any)
+        .select('id, first_name, last_name, email, username');
 
       if (error) {
         console.error('Error loading users:', error);
         return [];
       }
 
-      return data || [];
+      // Transform to expected format
+      return (data || []).map((user: any) => ({
+        id: user.id,
+        full_name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username || user.email,
+        email: user.email,
+        first_name: user.first_name,
+        last_name: user.last_name
+      }));
     }
   });
 

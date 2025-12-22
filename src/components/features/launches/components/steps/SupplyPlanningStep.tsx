@@ -13,9 +13,12 @@ import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { useLaunchWizardStore } from '../../stores/launchWizard';
 import { useTranslation } from '../../i18n';
-import { launchService } from '../../services/launches';
 import { supabase } from '@/integrations/supabase/client';
-import { SupplyPlan, ReplacedProduct, ProductionBatch } from '../../types';
+import { SupplyPlan } from '../../types';
+import { formatNumber, formatCurrency } from '../../utils/formatters';
+import { SUPPLY_CONFIG } from '../../services/config/static-data';
+import { useSupplyCalculator } from '../../hooks/useSupplyCalculator';
+import { riskAssessor } from '../../services/supply-planning/risk-assessment';
 
 interface ProductOption {
   product_id: string;
@@ -31,8 +34,7 @@ export function SupplyPlanningStep() {
     currentDraft?.supplyPlan?.scenario || 'new_product'
   );
   const [selectedReplacedProduct, setSelectedReplacedProduct] = useState<string>('');
-  const [overlapWeeks, setOverlapWeeks] = useState(4);
-  const [isCalculating, setIsCalculating] = useState(false);
+  const [overlapWeeks, setOverlapWeeks] = useState(SUPPLY_CONFIG.defaultTransitionWeeks);
 
   // Get selected scenario forecast for supply calculation
   const selectedScenarioData = currentDraft?.scenarios.find(s => s.id === currentDraft.selectedScenarioId);
@@ -42,11 +44,8 @@ export function SupplyPlanningStep() {
   // Mock product ID for supply signals
   const productId = currentDraft?.basics.name ? 'mock_product_id' : '';
 
-  const { data: supplySignals, isLoading: loadingSignals } = useQuery({
-    queryKey: ['supply-signals', productId],
-    queryFn: () => launchService.getSupplySignals(productId),
-    enabled: !!productId,
-  });
+  // Use custom hook for supply calculations
+  const { calculate, isCalculating, supplySignals, isLoadingSignals } = useSupplyCalculator(productId);
 
   // Fetch available products for replacement scenario
   const { data: availableProducts = [], isLoading: loadingProducts } = useQuery({
@@ -82,190 +81,41 @@ export function SupplyPlanningStep() {
     enabled: !!selectedReplacedProduct && selectedScenario === 'product_replacement',
   });
 
-  // Calculate supply plan
+  // Calculate supply plan using the new service
   const calculateSupplyPlan = async () => {
-    if (!currentDraft || !supplySignals) return;
-
-    setIsCalculating(true);
+    if (!currentDraft) return;
 
     try {
       const launchDate = new Date(currentDraft.basics.launchDate);
-      const leadTimeDays = supplySignals.leadTimeDays;
-      const moq = supplySignals.moq;
 
-      let supplyPlan: SupplyPlan;
+      const result = await calculate({
+        scenario: selectedScenario,
+        demandForecast,
+        launchDate,
+        productId,
+        ...(selectedScenario === 'product_replacement' && {
+          replacedProductId: selectedReplacedProduct,
+          replacedProductName: availableProducts.find(p => p.product_id === selectedReplacedProduct)?.product_name || '',
+          availableInventory: replacedProductInventory || 0,
+          overlapWeeks,
+        }),
+      });
 
-      if (selectedScenario === 'new_product') {
-        // Scenario 1: New product, no replacement
-        const totalNeeded = Math.max(totalDemand, moq);
-        const batches = calculateProductionBatches(totalNeeded, moq, launchDate, leadTimeDays);
-
-        supplyPlan = {
-          scenario: 'new_product',
-          demandForecast,
-          supplyRecommendation: {
-            totalQuantityNeeded: totalNeeded,
-            productionSchedule: batches,
-            warnings: generateWarnings(batches, launchDate, supplySignals),
-          },
-          riskAssessment: {
-            overallRisk: supplySignals.capacityFlag ? 'high' : 'low',
-            risks: assessRisks(supplySignals, batches, launchDate),
-          },
-        };
-      } else {
-        // Scenario 2: Product replacement with existing inventory
-        const availableInventory = replacedProductInventory || 0;
-        const netDemand = Math.max(0, totalDemand - availableInventory);
-        const totalNeeded = Math.max(netDemand, netDemand > 0 ? moq : 0);
-        const batches = totalNeeded > 0 ? calculateProductionBatches(totalNeeded, moq, launchDate, leadTimeDays) : [];
-
-        const replacedProduct: ReplacedProduct = {
-          productId: selectedReplacedProduct,
-          name: availableProducts.find(p => p.product_id === selectedReplacedProduct)?.product_name || '',
-          currentInventory: availableInventory,
-          plannedPhaseOutDate: new Date(launchDate.getTime() + overlapWeeks * 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-          transitionPlan: {
-            overlapWeeks,
-            inventoryTransfer: availableInventory > 0,
-            salesDown: generatePhaseOutPlan(availableInventory, overlapWeeks),
-          },
-        };
-
-        supplyPlan = {
-          scenario: 'product_replacement',
-          replacedProduct,
-          demandForecast,
-          supplyRecommendation: {
-            totalQuantityNeeded: totalNeeded,
-            productionSchedule: batches,
-            inventoryUtilization: {
-              availableFromReplaced: availableInventory,
-              utilizationPct: Math.min(100, (availableInventory / totalDemand) * 100),
-              avoidedOverstock: Math.min(availableInventory, totalDemand),
-              transferCost: availableInventory * 0.5, // Mock transfer cost
-            },
-            warnings: generateReplacementWarnings(availableInventory, totalDemand, batches, launchDate),
-          },
-          riskAssessment: {
-            overallRisk: assessOverallRisk(supplySignals, availableInventory, totalDemand),
-            risks: assessReplacementRisks(supplySignals, availableInventory, totalDemand, batches, launchDate),
-          },
-        };
-      }
+      // Convert result to SupplyPlan format for storage
+      const supplyPlan: SupplyPlan = {
+        scenario: result.scenario,
+        ...(result.replacedProduct && { replacedProduct: result.replacedProduct }),
+        demandForecast: result.demandForecast,
+        supplyRecommendation: result.supplyRecommendation,
+        riskAssessment: result.riskAssessment,
+      };
 
       updateDraft({ supplyPlan });
-    } finally {
-      setIsCalculating(false);
+    } catch (error) {
+      console.error('Failed to calculate supply plan:', error);
+      // Could add toast notification here
     }
   };
-
-  // Helper functions
-  const calculateProductionBatches = (totalNeeded: number, moq: number, launchDate: Date, leadTimeDays: number): ProductionBatch[] => {
-    const batches: ProductionBatch[] = [];
-    let remaining = totalNeeded;
-    let batchNumber = 1;
-
-    while (remaining > 0) {
-      const batchSize = Math.min(remaining, Math.max(moq, remaining));
-      const productionStart = new Date(launchDate.getTime() - leadTimeDays * 24 * 60 * 60 * 1000);
-      productionStart.setDate(productionStart.getDate() - (batchNumber - 1) * 14); // Stagger batches
-
-      batches.push({
-        batchNumber,
-        quantity: batchSize,
-        productionStartDate: productionStart.toISOString().split('T')[0],
-        deliveryDate: new Date(productionStart.getTime() + leadTimeDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        cost: batchSize * 2.5, // Mock cost
-      });
-
-      remaining -= batchSize;
-      batchNumber++;
-    }
-
-    return batches;
-  };
-
-  const generatePhaseOutPlan = (inventory: number, weeks: number) => {
-    const plan = [];
-    const weeklyReduction = inventory / weeks;
-    
-    for (let i = 0; i < weeks; i++) {
-      plan.push({
-        date: new Date(Date.now() + i * 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-        value: Math.max(0, inventory - (i + 1) * weeklyReduction),
-      });
-    }
-    
-    return plan;
-  };
-
-  const generateWarnings = (batches: ProductionBatch[], launchDate: Date, signals: any) => {
-    const warnings = [];
-    
-    if (signals.capacityFlag) {
-      warnings.push('Supplier capacity constraints detected. Consider alternative suppliers or adjusted timeline.');
-    }
-    
-    if (batches.some(b => new Date(b.productionStartDate) < new Date())) {
-      warnings.push('Production start date is in the past. Review launch timeline.');
-    }
-    
-    return warnings;
-  };
-
-  const generateReplacementWarnings = (inventory: number, demand: number, batches: ProductionBatch[], launchDate: Date) => {
-    const warnings = [];
-    
-    if (inventory > demand * 1.5) {
-      warnings.push('Existing inventory significantly exceeds demand. Consider extended phase-out period.');
-    }
-    
-    if (inventory < demand * 0.1) {
-      warnings.push('Limited existing inventory available. Minimal cost savings from replacement scenario.');
-    }
-    
-    return warnings;
-  };
-
-  const assessRisks = (signals: any, batches: ProductionBatch[], launchDate: Date) => {
-    const risks = [];
-    
-    if (signals.capacityFlag) {
-      risks.push({
-        type: 'capacity' as const,
-        severity: 'high' as const,
-        description: 'Supplier capacity constraints may delay production',
-        mitigation: 'Secure backup supplier or adjust launch timeline',
-      });
-    }
-    
-    return risks;
-  };
-
-  const assessReplacementRisks = (signals: any, inventory: number, demand: number, batches: ProductionBatch[], launchDate: Date) => {
-    const risks = [];
-    
-    if (inventory > demand) {
-      risks.push({
-        type: 'inventory' as const,
-        severity: 'medium' as const,
-        description: 'Risk of overstock with existing inventory',
-        mitigation: 'Implement gradual phase-out strategy',
-      });
-    }
-    
-    return risks;
-  };
-
-  const assessOverallRisk = (signals: any, inventory: number, demand: number) => {
-    if (signals.capacityFlag || inventory > demand * 2) return 'high';
-    if (inventory > demand * 1.2) return 'medium';
-    return 'low';
-  };
-
-  const formatNumber = (num: number) => new Intl.NumberFormat('en-US').format(num);
-  const formatCurrency = (num: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(num);
 
   return (
     <div className="space-y-6">
@@ -314,7 +164,7 @@ export function SupplyPlanningStep() {
                   <div>
                     <h4 className="font-semibold">Product Replacement</h4>
                     <p className="text-sm text-muted-foreground">
-                      NPI will replace an existing product with inventory. Optimize for smooth transition.
+                      This product launch will replace an existing product with inventory. Optimize for smooth transition.
                     </p>
                   </div>
                 </div>
@@ -330,7 +180,7 @@ export function SupplyPlanningStep() {
           <CardHeader>
             <CardTitle>Product to Replace</CardTitle>
             <CardDescription>
-              Select the existing product that will be replaced by this NPI
+              Select the existing product that will be replaced by this product launch
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -358,8 +208,8 @@ export function SupplyPlanningStep() {
                   type="number"
                   value={overlapWeeks}
                   onChange={(e) => setOverlapWeeks(Number(e.target.value))}
-                  min={1}
-                  max={12}
+                  min={SUPPLY_CONFIG.transitionWeeksRange.min}
+                  max={SUPPLY_CONFIG.transitionWeeksRange.max}
                 />
               </div>
             </div>
@@ -385,7 +235,7 @@ export function SupplyPlanningStep() {
       <div className="flex justify-center">
         <Button
           onClick={calculateSupplyPlan}
-          disabled={isCalculating || loadingSignals || (selectedScenario === 'product_replacement' && !selectedReplacedProduct)}
+          disabled={isCalculating || isLoadingSignals || (selectedScenario === 'product_replacement' && !selectedReplacedProduct)}
           size="lg"
         >
           {isCalculating ? (
@@ -447,17 +297,9 @@ export function SupplyPlanningStep() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <AlertTriangle className={`h-5 w-5 ${
-                  currentDraft.supplyPlan.riskAssessment.overallRisk === 'high' ? 'text-red-500' : 
-                  currentDraft.supplyPlan.riskAssessment.overallRisk === 'medium' ? 'text-amber-500' : 
-                  'text-green-500'
-                }`} />
+                <AlertTriangle className={`h-5 w-5 ${riskAssessor.getRiskColor(currentDraft.supplyPlan.riskAssessment.overallRisk)}`} />
                 Risk Assessment
-                <Badge variant={
-                  currentDraft.supplyPlan.riskAssessment.overallRisk === 'high' ? 'destructive' : 
-                  currentDraft.supplyPlan.riskAssessment.overallRisk === 'medium' ? 'secondary' : 
-                  'default'
-                }>
+                <Badge variant={riskAssessor.getRiskBadgeVariant(currentDraft.supplyPlan.riskAssessment.overallRisk)}>
                   {currentDraft.supplyPlan.riskAssessment.overallRisk.toUpperCase()}
                 </Badge>
               </CardTitle>

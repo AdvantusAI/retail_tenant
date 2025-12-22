@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -16,6 +16,8 @@ import { format } from 'date-fns';
 import { useLaunchWizardStore } from '../../stores/launchWizard';
 import { useTranslation } from '../../i18n';
 import { Basics } from '../../types';
+import { useStaticConfig } from '../../services/config/static-data';
+import { useAutoSave } from '../../hooks/useAutoSave';
 
 const basicsSchema = z.object({
   name: z.string().min(1, 'Product name is required'),
@@ -32,43 +34,14 @@ const basicsSchema = z.object({
 
 type BasicsFormData = z.infer<typeof basicsSchema>;
 
-const categories = [
-  'Beverages/Cola',
-  'Beverages/Soda',
-  'Beverages/Water',
-  'Snacks/Chips',
-  'Snacks/Cookies',
-  'Dairy/Milk',
-  'Dairy/Yogurt',
-];
-
-const brands = [
-  'M8 Cola',
-  'Citrus Fresh',
-  'Aqua Pure',
-  'Snack Master',
-  'Dairy Gold',
-];
-
-const uoms = ['EA', 'CA', 'PK', 'BX'];
-
-const locations = [
-  { id: 'DC_MEX', label: 'Mexico City DC' },
-  { id: 'DC_GDL', label: 'Guadalajara DC' },
-  { id: 'DC_MTY', label: 'Monterrey DC' },
-  { id: 'DC_TIJ', label: 'Tijuana DC' },
-];
-
-const channels = [
-  { id: 'ModernTrade', label: 'Modern Trade' },
-  { id: 'TraditionalTrade', label: 'Traditional Trade' },
-  { id: 'eCommerce', label: 'E-Commerce' },
-  { id: 'Foodservice', label: 'Food Service' },
-];
-
 export function BasicsStep() {
   const { t } = useTranslation();
   const { currentDraft, updateDraft } = useLaunchWizardStore();
+  const { products, distribution } = useStaticConfig();
+
+  // Destructure config for easier access
+  const { categories, brands, uoms, defaultUom } = products;
+  const { locations, channels } = distribution;
 
   const form = useForm<BasicsFormData>({
     resolver: zodResolver(basicsSchema),
@@ -77,7 +50,7 @@ export function BasicsStep() {
       category: currentDraft?.basics.category || '',
       brand: currentDraft?.basics.brand || '',
       parent: currentDraft?.basics.parent || '',
-      uom: currentDraft?.basics.uom || 'EA',
+      uom: currentDraft?.basics.uom || defaultUom,
       packSize: currentDraft?.basics.packSize || '',
       gtin: currentDraft?.basics.gtin || '',
       launchDate: currentDraft?.basics.launchDate || '',
@@ -86,8 +59,11 @@ export function BasicsStep() {
     },
   });
 
-  const onSubmit = (data: BasicsFormData) => {
-    if (currentDraft) {
+  // Auto-save callback (memoized to prevent re-subscriptions)
+  const handleAutoSave = useCallback(
+    (data: BasicsFormData) => {
+      if (!currentDraft) return;
+
       updateDraft({
         basics: {
           name: data.name,
@@ -103,32 +79,18 @@ export function BasicsStep() {
           channels: data.channels,
         } as Basics,
       });
-    }
-  };
+    },
+    [currentDraft, updateDraft]
+  );
 
-  // Auto-save on form changes
-  React.useEffect(() => {
-    const subscription = form.watch((data) => {
-      if (currentDraft && data.name && data.category && data.brand && data.launchDate && data.locations && data.channels && data.uom) {
-        updateDraft({
-          basics: {
-            name: data.name,
-            category: data.category,
-            brand: data.brand,
-            parent: data.parent || '',
-            uom: data.uom,
-            packSize: data.packSize || '',
-            gtin: data.gtin || '',
-            lifecycle: 'launch' as const,
-            launchDate: data.launchDate,
-            locations: data.locations,
-            channels: data.channels,
-          } as Basics,
-        });
-      }
-    });
-    return () => subscription.unsubscribe();
-  }, [form.watch, updateDraft]);
+  // Auto-save with optimized hook
+  useAutoSave({
+    form,
+    onSave: handleAutoSave,
+    debounceMs: 2000,
+    enabled: !!currentDraft,
+    validateBeforeSave: false, // Save even if invalid to preserve user work
+  });
 
   return (
     <div className="space-y-6">
@@ -183,8 +145,8 @@ export function BasicsStep() {
                         </FormControl>
                         <SelectContent>
                           {categories.map((category) => (
-                            <SelectItem key={category} value={category}>
-                              {category}
+                            <SelectItem key={category.value} value={category.value}>
+                              {category.label}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -208,8 +170,8 @@ export function BasicsStep() {
                         </FormControl>
                         <SelectContent>
                           {brands.map((brand) => (
-                            <SelectItem key={brand} value={brand}>
-                              {brand}
+                            <SelectItem key={brand.value} value={brand.value}>
+                              {brand.label}
                             </SelectItem>
                           ))}
                         </SelectContent>

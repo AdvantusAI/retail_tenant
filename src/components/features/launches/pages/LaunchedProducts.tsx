@@ -82,7 +82,7 @@ const LaunchedProducts = () => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Seguimiento NPI</h1>
+          <h1 className="text-3xl font-bold text-foreground">Productos Lanzados</h1>
           <p className="text-muted-foreground">
             Rastrea el rendimiento de productos lanzados desde perspectivas de suministro y categoría
           </p>

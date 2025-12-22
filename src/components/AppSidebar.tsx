@@ -1,6 +1,6 @@
 import React from "react";
 import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarHeader,  } from "@/components/ui/sidebar";
-import { Repeat2, Folder, Table, ChartSpline, Tag, ChartScatter, Users, Package, Building2, Network, UserPlus, UserCheck, ChevronDown, ChevronRight,  Target, TrendingUp, Home, Settings, Database, BarChart3, ShoppingCart,  FileText, Calendar, Bell,  Activity, Brain, Warehouse, Rocket, GitBranch, TrendingDown, ArrowLeftRight, Container, Waypoints, LucideGitBranchPlus, LucideToggleRight, CalendarArrowUp, SunSnow, Sparkle, Sparkles, Store, ChartNoAxesColumnIncreasing, PowerOff, LayoutDashboard, PanelLeftOpen, Sliders, Server } from "lucide-react";
+import { Repeat2, Folder, Table, ChartSpline, Tag, ChartScatter, Users, Package, Building2, Network, UserPlus, UserCheck, ChevronDown, ChevronRight,  Target, TrendingUp, Home, Settings, Database, BarChart3, ShoppingCart,  FileText, Calendar, Bell,  Activity, Brain, Warehouse, Rocket, GitBranch, TrendingDown, ArrowLeftRight, Container, Waypoints, LucideGitBranchPlus, LucideToggleRight, CalendarArrowUp, SunSnow, Sparkle, Sparkles, Store, ChartNoAxesColumnIncreasing, PowerOff, LayoutDashboard, PanelLeftOpen, Sliders, Server, Layers, CalendarRange } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useUserRole } from "@/hooks/useUserRole";
@@ -26,6 +26,13 @@ const items = [
     children: []
   },
   {
+    title: "Gestión de Dimensiones",
+    url: "/dimensions-management",
+    icon: Layers,
+    type: "folder",
+    children: []
+  },
+  {
     title: "Post game analisis",
     url: "/kpi-dashboard",
     icon: Repeat2 ,
@@ -38,17 +45,39 @@ const items = [
     type: "table"
   },
   {
-    title: "Forecasting",
+    title: "Plan de la demanda",
     url: "/demand-forecast",
     icon: ChartSpline,
     type: "folder",
     children: [
       {
+        title: "AI/ML Forecasting",
+        url: "/ai-ml-forecasting",
+        icon: Brain
+      },
+      {
+        title: "Gestión de Promociones",
+        url: "/promotion-management",
+        icon: Tag
+      },
+      {
         title: "Configuración de Outliers",
         url: "/outlier-configuration",
         icon: ChartSpline
+      },
+      {
+        title: "Escenarios What-If",
+        url: "/what-if-scenarios",
+        icon: GitBranch
       }
     ]
+  },
+  {
+    title: "Long range Plan",
+    url: "/long-range-plan",
+    icon: CalendarRange,
+    type: "folder",
+    children: []
   },
   /*{
     title: "Demand workbench",
@@ -79,15 +108,15 @@ const items = [
   //   children: []
   // },
   {
-    title: "NPI Supply Planning",
+    title: "Supply Planning",
     url: "/supply-planning",
     icon: Container,
     type: "folder",
     children: []
   },
   {
-    title: "Seguimiento NPI",
-    url: "/npi-followup",
+    title: "Launched Products",
+    url: "/launched-products",
     icon: Waypoints,
     type: "folder",
     children: []
@@ -187,6 +216,11 @@ const dataAdminItems = [
     title: "Master data - Productos",
     url: "/master-data-productos",
     icon: Package
+  },
+  {
+    title: "Inventarios",
+    url: "/inventarios",
+    icon: Warehouse
   },
   {
     title: "Transacciones de ventas",

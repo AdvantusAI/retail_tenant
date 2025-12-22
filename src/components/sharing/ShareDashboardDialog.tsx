@@ -51,16 +51,23 @@ export function ShareDashboardDialog({
       if (data && data.length > 0) {
         const userIds = data.map((s: any) => s.shared_with_user_id);
 
+        // ab_user está en schema public
         const { data: users } = await supabase
-          .schema('m8_schema' as any)
-          .from('user_profiles' as any)
-          .select('id, full_name, email')
+          .schema('public' as any)
+          .from('ab_user' as any)
+          .select('id, first_name, last_name, email, username')
           .in('id', userIds);
 
-        // Merge user data
+        // Merge user data with formatted full_name
         return data.map((share: any) => ({
           ...share,
-          shared_with_user: users?.find((u: any) => u.id === share.shared_with_user_id)
+          shared_with_user: {
+            ...users?.find((u: any) => u.id === share.shared_with_user_id),
+            full_name: (() => {
+              const user = users?.find((u: any) => u.id === share.shared_with_user_id);
+              return user ? `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.email : 'Usuario';
+            })()
+          }
         }));
       }
 

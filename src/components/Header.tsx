@@ -23,22 +23,46 @@ export function Header() {
         .schema('m8_schema')
         .from('system_config')
         .select('system_date')
-        .single();
+        .limit(1)
+        .maybeSingle();
 
-      if (error) throw error;
+      console.log('System date query result:', { data, error });
+
+      if (error) {
+        console.error('Error fetching system date:', error);
+        throw error;
+      }
       
       if (data?.system_date) {
+        console.log('Raw system_date from DB:', data.system_date);
+        
         // Parse the date correctly to avoid timezone issues
-        // Add 'T00:00:00' to ensure it's treated as local date, not UTC
-        const dateString = data.system_date.includes('T') ? data.system_date : `${data.system_date}T00:00:00`;
-        const date = new Date(dateString);
+        // Extract date parts directly from the string to avoid timezone conversion
+        let date: Date;
+        if (data.system_date.includes('T')) {
+          // If it has time, parse it
+          date = new Date(data.system_date);
+        } else {
+          // If it's just a date string (YYYY-MM-DD), parse it as local date
+          const [year, month, day] = data.system_date.split('-').map(Number);
+          console.log('Parsed date parts:', { year, month, day });
+          date = new Date(year, month - 1, day); // month is 0-indexed in Date constructor
+        }
+        
+        console.log('Parsed Date object:', date);
+        console.log('Date toString:', date.toString());
+        console.log('Date toISOString:', date.toISOString());
+        
         const formattedDate = date.toLocaleDateString('es-ES', {
           year: 'numeric',
           month: 'long',
-          day: 'numeric',
-          timeZone: 'UTC' // Force UTC to avoid timezone conversion
+          day: 'numeric'
         });
+        
+        console.log('Formatted date:', formattedDate);
         setSystemDate(formattedDate);
+      } else {
+        console.warn('No system_date found in data');
       }
     } catch (error) {
       console.error('Error fetching system date:', error);
@@ -48,6 +72,7 @@ export function Header() {
         month: 'long',
         day: 'numeric'
       });
+      console.log('Using fallback date:', currentDate);
       setSystemDate(currentDate);
     }
   };

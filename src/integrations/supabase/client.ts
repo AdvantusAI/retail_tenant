@@ -11,8 +11,13 @@ import type { Database } from './types';
 //const SUPABASE_PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJrZnBjdXZycGZheHV3enZ1bHRiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTc0NDU2NjksImV4cCI6MjA3MzAyMTY2OX0.64dCOA1l1Gn1IS8vT0nwAgQJxTlMJvqEHo3sf-iI9QA";
 
 //Retail tenant
+//Sandbox dev
 const SUPABASE_URL = "https://jgsbwegjkzanvutnvczl.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_-SjrizVlJPfgG-glfwO-wQ_U1ye1mpM";
+
+//Customers Alpharma
+//const SUPABASE_URL = "https://vlsikqeyruuiuwvhfktk.supabase.co";
+//const SUPABASE_PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZsc2lrcWV5cnV1aXV3dmhma3RrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ3MTA0MjksImV4cCI6MjA4MDI4NjQyOX0.F9VxTaDSJnKFw728Nok8h4pdCgyBu3LHnlt1VGO42OU";
 
 
 

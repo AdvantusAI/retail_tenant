@@ -2,6 +2,21 @@ import { supabase } from '@/integrations/supabase/client';
 import { MetricDefinition, SemanticFilters, QueryDefinition, MetricResult } from '../types';
 import { getMetric } from '../registry';
 
+/**
+ * Safe format function that handles null/undefined values
+ */
+function safeFormat(formatFn: (value: number) => string, value: number | null | undefined): string {
+  if (value === null || value === undefined || isNaN(value)) {
+    return '0';
+  }
+  try {
+    return formatFn(value);
+  } catch (error) {
+    console.error('[SemanticLayerService] Error formatting value:', value, error);
+    return '0';
+  }
+}
+
 export class SemanticLayerService {
   /**
    * Execute a metric query with metric definition
@@ -23,9 +38,36 @@ export class SemanticLayerService {
       const timeColumn = queryDef.timeColumn || 'time_bucket';
       const dateValue = row[timeColumn] || row.postdate || row.period_date || row.date || row.time_bucket;
 
+      // Handle null/undefined values
+      // Try to find the value column - it might be named differently
+      // Check common column names for metrics
+      let value = row.value;
+      
+      // If 'value' doesn't exist or is null/undefined, try other common column names
+      if (value === null || value === undefined) {
+        value = row.amount ?? 
+                row.total ?? 
+                row.sum ?? 
+                row.quantity ?? 
+                row.count ?? 
+                row.volume ?? 
+                row.sales ?? 
+                row.revenue ??
+                // Fallback: find first numeric column that's not a date/dimension
+                (Object.entries(row).find(([k, v]) => {
+                  if (typeof v !== 'number' || v === null || v === undefined) return false;
+                  // Skip common date/dimension columns
+                  const skipColumns = ['date', 'time_bucket', 'timestamp', 'postdate', 'period_date', 'product_id', 'location_node_id', 'customer_node_id'];
+                  return !skipColumns.includes(k.toLowerCase());
+                })?.[1] as number) ?? 
+                0;
+      }
+      
+      const formattedValue = safeFormat(metric.format, value);
+
       return {
-        value: row.value,
-        formattedValue: metric.format(row.value),
+        value: value,
+        formattedValue: formattedValue,
         dimensions: this.extractDimensions(row),
         timestamp: dateValue,
         // Add normalized 'date' field for charts
@@ -72,6 +114,19 @@ export class SemanticLayerService {
         selectClause.includes('MAX(') ||
         queryDef.groupBy && queryDef.groupBy.length > 0 ||
         queryDef.joins && queryDef.joins.length > 0;
+
+      // Apply default limit if not specified (important for performance)
+      // For aggregated queries, limit to 1000 rows by default
+      // For simple queries, limit to 10000 rows by default
+      if (!queryDef.limit) {
+        if (hasAggregation || queryDef.groupBy?.length) {
+          queryDef.limit = 1000; // Reasonable limit for aggregated data
+          console.log('[SemanticLayerService] Applied default limit of 1000 for aggregated query');
+        } else {
+          queryDef.limit = 10000; // Higher limit for simple queries
+          console.log('[SemanticLayerService] Applied default limit of 10000 for simple query');
+        }
+      }
 
       // Use RPC for complex queries
       if (hasAggregation) {

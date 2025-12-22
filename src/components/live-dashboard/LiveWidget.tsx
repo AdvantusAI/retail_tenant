@@ -1,11 +1,18 @@
-import { useState } from 'react';
+import { useState, memo, useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMetric } from '@/semantic-layer/hooks';
-import { WidgetConfig } from '@/semantic-layer/types';
+import { WidgetConfig, MetricSeries } from '@/semantic-layer/types';
 import { DrillDownModal, DrillDownData } from '@/components/drill-down';
-import { LineChart, Line, BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { LineChart, Line, BarChart, Bar, AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart } from 'recharts';
 import { Activity, MousePointer2 } from 'lucide-react';
+import { getAllMetrics } from '@/semantic-layer/registry';
+
+// Helper function to get series name consistently
+function getSeriesName(series: MetricSeries, allMetrics: any[]): string {
+  const metricDef = allMetrics.find(m => m.id === series.metricId);
+  return series.name || metricDef?.name || series.metricId;
+}
 
 interface LiveWidgetProps {
   widget: WidgetConfig;
@@ -13,12 +20,12 @@ interface LiveWidgetProps {
   globalFilters?: Record<string, any>;
 }
 
-export function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidgetProps) {
+export const LiveWidget = memo(function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidgetProps) {
   const [drillDownData, setDrillDownData] = useState<DrillDownData | null>(null);
   const [showDrillDown, setShowDrillDown] = useState(false);
 
-  // Merge widget filters with global filters
-  const mergedFilters = {
+  // Merge widget filters with global filters (memoized to prevent unnecessary re-renders)
+  const mergedFilters = useMemo(() => ({
     ...widget.filters,
     ...(globalFilters?.dateRange && {
       date_from: globalFilters.dateRange.from,
@@ -33,13 +40,263 @@ export function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidg
     ...(globalFilters?.customerIds?.length > 0 && {
       customer_ids: globalFilters.customerIds
     })
-  };
+  }), [widget.filters, globalFilters?.dateRange, globalFilters?.productIds, globalFilters?.locationIds, globalFilters?.customerIds]);
 
-  const { data, isLoading, metadata } = useMetric(
+  // Determine if we're using multiple metrics or single metric
+  // Filter out any undefined/null entries in metricIds
+  const validMetricIds = widget.metricIds?.filter((s): s is MetricSeries => 
+    s != null && typeof s === 'object' && 'metricId' in s && !!s.metricId
+  );
+  const hasMultipleSeries = validMetricIds && validMetricIds.length > 0;
+
+  // Debug: Log series detection
+  console.log('[LiveWidget] Series detection:', {
+    hasMultipleSeries,
+    validMetricIdsCount: validMetricIds?.length || 0,
+    validMetricIds: validMetricIds?.map(s => ({ metricId: s.metricId, name: s.name, chartType: s.chartType })),
+    widgetMetricId: widget.metricId,
+    widgetMetricIds: widget.metricIds
+  });
+
+  
+  // When using multiple series, always include the primary metric (widget.metricId) as first series
+  // Then add additional series from metricIds array
+  
+  // Always load primary metric
+  const primaryQuery = useMetric(
     widget.metricId,
     mergedFilters,
-    { realtime }
+    { realtime, enabled: true }
   );
+
+  // Load first series from metricIds (if different from primary)
+  const firstSeriesMetricId = hasMultipleSeries && validMetricIds!.length > 0 && validMetricIds![0]?.metricId
+    ? (validMetricIds![0].metricId !== widget.metricId ? validMetricIds![0].metricId : null)
+    : null;
+  const firstSeriesQuery = useMetric(
+    firstSeriesMetricId || widget.metricId,
+    mergedFilters,
+    { realtime, enabled: !!firstSeriesMetricId }
+  );
+
+  // Load second series from metricIds
+  const secondSeriesMetricId = hasMultipleSeries && validMetricIds!.length > 1 && validMetricIds![1]?.metricId
+    ? validMetricIds![1].metricId 
+    : null;
+  const secondQuery = useMetric(
+    secondSeriesMetricId || widget.metricId,
+    mergedFilters,
+    { realtime, enabled: !!secondSeriesMetricId }
+  );
+
+  // Load third series from metricIds
+  const thirdSeriesMetricId = hasMultipleSeries && validMetricIds!.length > 2 && validMetricIds![2]?.metricId
+    ? validMetricIds![2].metricId 
+    : null;
+  const thirdQuery = useMetric(
+    thirdSeriesMetricId || widget.metricId,
+    mergedFilters,
+    { realtime, enabled: !!thirdSeriesMetricId }
+  );
+
+  // Check if any query is loading
+  const isLoading = primaryQuery.isLoading || 
+    (firstSeriesQuery?.isLoading ?? false) ||
+    (secondQuery?.isLoading ?? false) || 
+    (thirdQuery?.isLoading ?? false);
+  
+  // Get primary metric metadata (for backward compatibility)
+  const metadata = primaryQuery.metadata;
+
+  // Combine data from all metrics
+  const combinedData = useMemo(() => {
+    if (!hasMultipleSeries) {
+      // Single metric mode - use existing logic
+      return primaryQuery.data;
+    }
+
+    // Multiple metrics mode - combine data
+    const allMetrics = getAllMetrics();
+    const dateMap = new Map<string, Record<string, any>>();
+    
+    // Build queries array with proper validation
+    const queries: Array<{ series: MetricSeries; query: any }> = [];
+    
+    // Always add primary metric as first series (from widget.metricId)
+    if (widget.metricId) {
+      const primaryMetricDef = allMetrics.find(m => m.id === widget.metricId);
+      queries.push({ 
+        series: { 
+          metricId: widget.metricId, 
+          name: primaryMetricDef?.name,
+          chartType: widget.chartType || 'line'
+        }, 
+        query: primaryQuery 
+      });
+    }
+    
+    // Add series from metricIds array (only if different from primary)
+    if (validMetricIds![0] && validMetricIds![0].metricId && validMetricIds![0].metricId !== widget.metricId) {
+      queries.push({ series: validMetricIds![0], query: firstSeriesQuery || primaryQuery });
+    }
+    
+    // Add second series if it exists and query is enabled
+    if (secondQuery && validMetricIds!.length > 1 && validMetricIds![1] && validMetricIds![1].metricId) {
+      queries.push({ series: validMetricIds![1], query: secondQuery });
+    }
+    
+    // Add third series if it exists and query is enabled
+    if (thirdQuery && validMetricIds!.length > 2 && validMetricIds![2] && validMetricIds![2].metricId) {
+      queries.push({ series: validMetricIds![2], query: thirdQuery });
+    }
+
+    console.log('[LiveWidget] Building queries for multiple series:', {
+      widgetMetricId: widget.metricId,
+      validMetricIdsCount: validMetricIds!.length,
+      queriesBuilt: queries.length,
+      queries: queries.map(q => ({
+        metricId: q.series.metricId,
+        name: q.series.name,
+        hasData: !!q.query?.data,
+        dataLength: q.query?.data?.length || 0
+      })),
+      primaryQueryHasData: !!primaryQuery.data,
+      primaryQueryDataLength: primaryQuery.data?.length || 0,
+      firstSeriesQueryHasData: !!firstSeriesQuery?.data,
+      firstSeriesQueryDataLength: firstSeriesQuery?.data?.length || 0,
+      secondQueryHasData: !!secondQuery?.data,
+      secondQueryDataLength: secondQuery?.data?.length || 0
+    });
+
+
+    queries.forEach(({ series, query }) => {
+      // Validate series exists and has metricId
+      if (!series || !series.metricId) {
+        console.warn('[LiveWidget] Skipping invalid series:', series);
+        return;
+      }
+      
+      const seriesName = getSeriesName(series, allMetrics);
+      
+      if (!query || !query.data) {
+        console.warn('[LiveWidget] No data for series:', seriesName, query);
+        return;
+      }
+
+
+      // First pass: aggregate values by date for this series
+      const seriesDateMap = new Map<string, number>();
+      
+      query.data.forEach((row: any) => {
+        const dateKey = row.date || row.time_bucket || row.timestamp || row.postdate;
+        if (!dateKey) return;
+
+        const dateStr = typeof dateKey === 'string' ? dateKey : dateKey.toString();
+        const value = row.value || 0;
+        
+        // Sum values for the same date (in case there are multiple rows per date)
+        if (seriesDateMap.has(dateStr)) {
+          seriesDateMap.set(dateStr, seriesDateMap.get(dateStr)! + value);
+        } else {
+          seriesDateMap.set(dateStr, value);
+        }
+      });
+
+
+      // Second pass: add aggregated values to the main dateMap
+      seriesDateMap.forEach((aggregatedValue, dateStr) => {
+        if (!dateMap.has(dateStr)) {
+          dateMap.set(dateStr, { date: dateStr });
+        }
+
+        const dataPoint = dateMap.get(dateStr)!;
+        dataPoint[seriesName] = aggregatedValue;
+        dataPoint[`${seriesName}_formatted`] = query.metadata?.format 
+          ? query.metadata.format(aggregatedValue) 
+          : aggregatedValue.toString();
+      });
+    });
+
+    // Convert to array and sort by date
+    const result = Array.from(dateMap.values()).sort((a, b) => {
+      const dateA = new Date(a.date).getTime();
+      const dateB = new Date(b.date).getTime();
+      return dateA - dateB;
+    });
+
+    console.log('[LiveWidget] Combined data result:', {
+      totalRows: result.length,
+      sampleRow: result[0],
+      allKeys: result.length > 0 ? Object.keys(result[0]) : [],
+      queriesProcessed: queries.length,
+      seriesNames: queries.map(q => {
+        const metricDef = allMetrics.find(m => m.id === q.series.metricId);
+        return q.series.name || metricDef?.name || q.series.metricId;
+      })
+    });
+
+    return result;
+  }, [hasMultipleSeries, primaryQuery.data, firstSeriesQuery?.data, secondQuery?.data, thirdQuery?.data, validMetricIds, widget.metricId, widget.chartType]);
+
+  // For backward compatibility, use primaryQuery data if no multiple series
+  const data = hasMultipleSeries ? combinedData : primaryQuery.data;
+
+  // Aggregate data by date for time-series charts to prevent duplicate dates
+  // Only needed for single metric mode (multiple series already handles aggregation)
+  const aggregatedData = useMemo(() => {
+    if (!data || data.length === 0) return data;
+    
+    // Skip aggregation if we already have multiple series (already aggregated)
+    if (hasMultipleSeries) return data;
+    
+    // Only aggregate for time-series charts (line, bar, area)
+    const isTimeSeriesChart = ['line', 'bar', 'area'].includes(widget.chartType);
+    if (!isTimeSeriesChart) return data;
+
+    // Group by date and sum values
+    const dateMap = new Map<string, { date: string; value: number; count: number }>();
+    
+    data.forEach((row: any) => {
+      const dateKey = row.date || row.time_bucket || row.timestamp || row.postdate;
+      if (!dateKey) {
+        console.warn('[LiveWidget] Row without date key:', row);
+        return;
+      }
+
+      const dateStr = typeof dateKey === 'string' ? dateKey : dateKey.toString();
+      const rowValue = row.value || 0;
+      
+      if (dateMap.has(dateStr)) {
+        const existing = dateMap.get(dateStr)!;
+        existing.value += rowValue;
+        existing.count += 1;
+      } else {
+        dateMap.set(dateStr, {
+          date: dateStr,
+          value: rowValue,
+          count: 1
+        });
+      }
+    });
+
+    // Convert map to array and sort by date
+    const result = Array.from(dateMap.values())
+      .map(item => ({
+        ...item,
+        formattedValue: metadata?.format ? metadata.format(item.value) : item.value.toString(),
+        timestamp: item.date,
+        // Keep original fields for compatibility
+        product_id: undefined,
+        location_node_id: undefined
+      }))
+      .sort((a, b) => {
+        const dateA = new Date(a.date).getTime();
+        const dateB = new Date(b.date).getTime();
+        return dateA - dateB;
+      });
+
+    return result;
+  }, [data, widget.chartType, metadata, hasMultipleSeries]);
 
   // Handle drill-down click
   const handleDrillDown = (dataPoint: any) => {
@@ -47,7 +304,7 @@ export function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidg
 
     setDrillDownData({
       dataPoint,
-      allData: data || [],
+      allData: data || [], // Use original data for drill-down, not aggregated
       metricName: metadata?.name || '',
       metricValue: dataPoint.formattedValue || dataPoint.value,
       dimension: dataPoint.product_id ? 'product' : dataPoint.location_node_id ? 'location' : undefined,
@@ -71,7 +328,9 @@ export function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidg
     );
   }
 
-  if (!data || data.length === 0) {
+  const chartData = aggregatedData || data;
+
+  if (!chartData || chartData.length === 0) {
     return (
       <Card className="h-full">
         <CardHeader>
@@ -103,12 +362,25 @@ export function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidg
               <CardDescription>{metadata?.description}</CardDescription>
             </div>
             {widget.chartType !== 'kpi' && (
-              <MousePointer2 className="h-4 w-4 text-gray-400" title="Click en el gráfico para ver detalles" />
+              <div title="Click en el gráfico para ver detalles">
+                <MousePointer2 className="h-4 w-4 text-gray-400" />
+              </div>
             )}
           </div>
         </CardHeader>
         <CardContent>
-          {renderChart(widget.chartType, data, widget.chartConfig, handleDrillDown)}
+          {renderChart(
+            widget.chartType,
+            chartData,
+            widget.chartConfig,
+            handleDrillDown,
+            hasMultipleSeries ? [
+              // Always include primary metric as first series
+              { metricId: widget.metricId, name: undefined, chartType: widget.chartType },
+              // Then include series from metricIds (only if different from primary)
+              ...(validMetricIds || []).filter(s => s.metricId !== widget.metricId)
+            ] : undefined
+          )}
         </CardContent>
       </Card>
 
@@ -121,25 +393,39 @@ export function LiveWidget({ widget, realtime = false, globalFilters }: LiveWidg
       />
     </>
   );
-}
+}, (prevProps, nextProps) => {
+  // Custom comparison function for memo
+  // Return true if props are equal (skip re-render), false if different (re-render)
+  return (
+    prevProps.widget.id === nextProps.widget.id &&
+    prevProps.widget.metricId === nextProps.widget.metricId &&
+    JSON.stringify(prevProps.widget.metricIds) === JSON.stringify(nextProps.widget.metricIds) &&
+    prevProps.widget.chartType === nextProps.widget.chartType &&
+    prevProps.realtime === nextProps.realtime &&
+    JSON.stringify(prevProps.widget.filters) === JSON.stringify(nextProps.widget.filters) &&
+    JSON.stringify(prevProps.widget.chartConfig) === JSON.stringify(nextProps.widget.chartConfig) &&
+    JSON.stringify(prevProps.globalFilters) === JSON.stringify(nextProps.globalFilters)
+  );
+});
 
 function renderChart(
   chartType: WidgetConfig['chartType'],
   data: any[],
   config?: WidgetConfig['chartConfig'],
-  onDrillDown?: (dataPoint: any) => void
+  onDrillDown?: (dataPoint: any) => void,
+  metricSeries?: MetricSeries[]
 ) {
   const colors = config?.colors || ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
   switch (chartType) {
     case 'line':
-      return <LineChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} />;
+      return <LineChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} metricSeries={metricSeries} />;
 
     case 'bar':
-      return <BarChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} />;
+      return <BarChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} metricSeries={metricSeries} />;
 
     case 'area':
-      return <AreaChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} />;
+      return <AreaChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} metricSeries={metricSeries} />;
 
     case 'pie':
       return <PieChartWidget data={data} config={config} colors={colors} onDrillDown={onDrillDown} />;
@@ -156,7 +442,102 @@ function renderChart(
 }
 
 // Line Chart Component
-function LineChartWidget({ data, config, colors, onDrillDown }: any) {
+function LineChartWidget({ data, config, colors, onDrillDown, metricSeries }: any) {
+  // Get series names from metricSeries if available, otherwise use 'value' for single metric
+  const allMetrics = getAllMetrics();
+  const seriesNames = metricSeries && metricSeries.length > 0
+    ? metricSeries.map(s => getSeriesName(s, allMetrics))
+    : ['value']; // Single metric mode: always use 'value'
+
+  const dataKeys = seriesNames;
+
+  // Debug: Log series configuration
+  if (data && data.length > 0 && metricSeries && metricSeries.length > 0) {
+    const availableKeys = Object.keys(data[0]);
+    const missingKeys = dataKeys.filter(key => !availableKeys.includes(key));
+    
+    console.log('[LineChartWidget] Series configuration:', {
+      metricSeriesCount: metricSeries.length,
+      seriesNames,
+      dataKeys,
+      availableKeysInData: availableKeys,
+      missingKeys,
+      sampleData: data[0],
+      sampleDataValues: dataKeys.reduce((acc, key) => {
+        acc[key] = data[0][key];
+        return acc;
+      }, {} as Record<string, any>)
+    });
+  }
+
+  // Check if we need to use ComposedChart (different chart types per series)
+  const hasMixedTypes = metricSeries && metricSeries.length > 1 && 
+    metricSeries.some(s => s.chartType && s.chartType !== 'line');
+  
+  // If mixed types, use ComposedChart
+  if (hasMixedTypes) {
+    return (
+      <ResponsiveContainer width="100%" height={config?.height || 300}>
+        <ComposedChart data={data} onClick={(e: any) => e?.activePayload?.[0] && onDrillDown?.(e.activePayload[0].payload)}>
+          {config?.showGrid !== false && <CartesianGrid strokeDasharray="3 3" />}
+          <XAxis
+            dataKey="date"
+            label={config?.xAxisLabel ? { value: config.xAxisLabel, position: 'insideBottom', offset: -5 } : undefined}
+          />
+          <YAxis
+            label={config?.yAxisLabel ? { value: config.yAxisLabel, angle: -90, position: 'insideLeft' } : undefined}
+          />
+          <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
+          {config?.showLegend !== false && <Legend />}
+          {dataKeys.map((key, index) => {
+            const seriesType = metricSeries?.[index]?.chartType || 'line';
+            const seriesColor = metricSeries?.[index]?.color || colors[index % colors.length];
+            
+            if (seriesType === 'bar') {
+              return (
+                <Bar
+                  key={key}
+                  dataKey={key}
+                  name={key}
+                  fill={seriesColor}
+                  radius={[4, 4, 0, 0]}
+                  stackId={config?.stacked ? 'stack' : undefined}
+                />
+              );
+            } else if (seriesType === 'area') {
+              return (
+                <Area
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={seriesColor}
+                  fill={seriesColor}
+                  fillOpacity={0.6}
+                  stackId={config?.stacked ? 'stack' : undefined}
+                />
+              );
+            } else {
+              return (
+                <Line
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={seriesColor}
+                  strokeWidth={2}
+                  dot={{ r: 4, cursor: 'pointer' }}
+                  activeDot={{ r: 8, cursor: 'pointer' }}
+                />
+              );
+            }
+          })}
+        </ComposedChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  // All same type (line), use LineChart
   return (
     <ResponsiveContainer width="100%" height={config?.height || 300}>
       <LineChart data={data} onClick={(e: any) => e?.activePayload?.[0] && onDrillDown?.(e.activePayload[0].payload)}>
@@ -170,21 +551,102 @@ function LineChartWidget({ data, config, colors, onDrillDown }: any) {
         />
         <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
         {config?.showLegend !== false && <Legend />}
-        <Line
-          type="monotone"
-          dataKey="value"
-          stroke={colors[0]}
-          strokeWidth={2}
-          dot={{ r: 4, cursor: 'pointer' }}
-          activeDot={{ r: 8, cursor: 'pointer' }}
-        />
+        {dataKeys.map((key, index) => (
+          <Line
+            key={key}
+            type="monotone"
+            dataKey={key}
+            name={key}
+            stroke={metricSeries?.[index]?.color || colors[index % colors.length]}
+            strokeWidth={2}
+            dot={{ r: 4, cursor: 'pointer' }}
+            activeDot={{ r: 8, cursor: 'pointer' }}
+          />
+        ))}
       </LineChart>
     </ResponsiveContainer>
   );
 }
 
 // Bar Chart Component
-function BarChartWidget({ data, config, colors, onDrillDown }: any) {
+function BarChartWidget({ data, config, colors, onDrillDown, metricSeries }: any) {
+  // Get series names from metricSeries if available, otherwise use 'value' for single metric
+  const allMetrics = getAllMetrics();
+  const seriesNames = metricSeries && metricSeries.length > 0
+    ? metricSeries.map(s => getSeriesName(s, allMetrics))
+    : ['value']; // Single metric mode: always use 'value'
+
+  const dataKeys = seriesNames;
+
+  // Check if we need to use ComposedChart (different chart types per series)
+  const hasMixedTypes = metricSeries && metricSeries.length > 1 && 
+    metricSeries.some(s => s.chartType && s.chartType !== 'bar');
+  
+  // If mixed types, use ComposedChart
+  if (hasMixedTypes) {
+    return (
+      <ResponsiveContainer width="100%" height={config?.height || 300}>
+        <ComposedChart data={data} onClick={(e: any) => e?.activePayload?.[0] && onDrillDown?.(e.activePayload[0].payload)}>
+          {config?.showGrid !== false && <CartesianGrid strokeDasharray="3 3" />}
+          <XAxis
+            dataKey="date"
+            label={config?.xAxisLabel ? { value: config.xAxisLabel, position: 'insideBottom', offset: -5 } : undefined}
+          />
+          <YAxis
+            label={config?.yAxisLabel ? { value: config.yAxisLabel, angle: -90, position: 'insideLeft' } : undefined}
+          />
+          <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
+          {config?.showLegend !== false && <Legend />}
+          {dataKeys.map((key, index) => {
+            const seriesType = metricSeries?.[index]?.chartType || 'bar';
+            const seriesColor = metricSeries?.[index]?.color || colors[index % colors.length];
+            
+            if (seriesType === 'line') {
+              return (
+                <Line
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={seriesColor}
+                  strokeWidth={2}
+                  dot={{ r: 4, cursor: 'pointer' }}
+                  activeDot={{ r: 8, cursor: 'pointer' }}
+                />
+              );
+            } else if (seriesType === 'area') {
+              return (
+                <Area
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={seriesColor}
+                  fill={seriesColor}
+                  fillOpacity={0.6}
+                  stackId={config?.stacked ? 'stack' : undefined}
+                />
+              );
+            } else {
+              return (
+                <Bar
+                  key={key}
+                  dataKey={key}
+                  name={key}
+                  fill={seriesColor}
+                  radius={[4, 4, 0, 0]}
+                  cursor="pointer"
+                  stackId={config?.stacked ? 'stack' : undefined}
+                />
+              );
+            }
+          })}
+        </ComposedChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  // All same type (bar), use BarChart
   return (
     <ResponsiveContainer width="100%" height={config?.height || 300}>
       <BarChart data={data} onClick={(e: any) => e?.activePayload?.[0] && onDrillDown?.(e.activePayload[0].payload)}>
@@ -198,19 +660,102 @@ function BarChartWidget({ data, config, colors, onDrillDown }: any) {
         />
         <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
         {config?.showLegend !== false && <Legend />}
-        <Bar
-          dataKey="value"
-          fill={colors[0]}
-          radius={[4, 4, 0, 0]}
-          cursor="pointer"
-        />
+        {dataKeys.map((key, index) => (
+          <Bar
+            key={key}
+            dataKey={key}
+            name={key}
+            fill={metricSeries?.[index]?.color || colors[index % colors.length]}
+            radius={[4, 4, 0, 0]}
+            cursor="pointer"
+            stackId={config?.stacked ? 'stack' : undefined}
+          />
+        ))}
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
 // Area Chart Component
-function AreaChartWidget({ data, config, colors, onDrillDown }: any) {
+function AreaChartWidget({ data, config, colors, onDrillDown, metricSeries }: any) {
+  // Get series names from metricSeries if available, otherwise use 'value' for single metric
+  const allMetrics = getAllMetrics();
+  const seriesNames = metricSeries && metricSeries.length > 0
+    ? metricSeries.map(s => getSeriesName(s, allMetrics))
+    : ['value']; // Single metric mode: always use 'value'
+
+  const dataKeys = seriesNames;
+
+  // Check if we need to use ComposedChart (different chart types per series)
+  const hasMixedTypes = metricSeries && metricSeries.length > 1 && 
+    metricSeries.some(s => s.chartType && s.chartType !== 'area');
+  
+  // If mixed types, use ComposedChart
+  if (hasMixedTypes) {
+    return (
+      <ResponsiveContainer width="100%" height={config?.height || 300}>
+        <ComposedChart data={data} onClick={(e: any) => e?.activePayload?.[0] && onDrillDown?.(e.activePayload[0].payload)}>
+          {config?.showGrid !== false && <CartesianGrid strokeDasharray="3 3" />}
+          <XAxis
+            dataKey="date"
+            label={config?.xAxisLabel ? { value: config.xAxisLabel, position: 'insideBottom', offset: -5 } : undefined}
+          />
+          <YAxis
+            label={config?.yAxisLabel ? { value: config.yAxisLabel, angle: -90, position: 'insideLeft' } : undefined}
+          />
+          <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
+          {config?.showLegend !== false && <Legend />}
+          {dataKeys.map((key, index) => {
+            const seriesType = metricSeries?.[index]?.chartType || 'area';
+            const seriesColor = metricSeries?.[index]?.color || colors[index % colors.length];
+            
+            if (seriesType === 'line') {
+              return (
+                <Line
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={seriesColor}
+                  strokeWidth={2}
+                  dot={{ r: 4, cursor: 'pointer' }}
+                  activeDot={{ r: 8, cursor: 'pointer' }}
+                />
+              );
+            } else if (seriesType === 'bar') {
+              return (
+                <Bar
+                  key={key}
+                  dataKey={key}
+                  name={key}
+                  fill={seriesColor}
+                  radius={[4, 4, 0, 0]}
+                  cursor="pointer"
+                  stackId={config?.stacked ? 'stack' : undefined}
+                />
+              );
+            } else {
+              return (
+                <Area
+                  key={key}
+                  type="monotone"
+                  dataKey={key}
+                  name={key}
+                  stroke={seriesColor}
+                  fill={seriesColor}
+                  fillOpacity={0.6}
+                  cursor="pointer"
+                  stackId={config?.stacked ? 'stack' : undefined}
+                />
+              );
+            }
+          })}
+        </ComposedChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  // All same type (area), use AreaChart
   return (
     <ResponsiveContainer width="100%" height={config?.height || 300}>
       <AreaChart data={data} onClick={(e: any) => e?.activePayload?.[0] && onDrillDown?.(e.activePayload[0].payload)}>
@@ -224,14 +769,19 @@ function AreaChartWidget({ data, config, colors, onDrillDown }: any) {
         />
         <Tooltip cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }} />
         {config?.showLegend !== false && <Legend />}
-        <Area
-          type="monotone"
-          dataKey="value"
-          stroke={colors[0]}
-          fill={colors[0]}
-          fillOpacity={0.6}
-          cursor="pointer"
-        />
+        {dataKeys.map((key, index) => (
+          <Area
+            key={key}
+            type="monotone"
+            dataKey={key}
+            name={key}
+            stroke={metricSeries?.[index]?.color || colors[index % colors.length]}
+            fill={metricSeries?.[index]?.color || colors[index % colors.length]}
+            fillOpacity={0.6}
+            cursor="pointer"
+            stackId={config?.stacked ? 'stack' : undefined}
+          />
+        ))}
       </AreaChart>
     </ResponsiveContainer>
   );

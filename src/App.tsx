@@ -16,6 +16,10 @@ import Index from "./pages/Index";
 import Dashboard from "./pages/Dashboard";
 import DemandForecast from "./pages/DemandForecast";
 import DemandWorkbench from "./pages/DemandWorkbench";
+import AIMLForecasting from "./pages/AIMLForecasting";
+import PromotionManagement from "./pages/PromotionManagement";
+import WhatIfScenarios from "./pages/WhatIfScenarios";
+import LongRangePlan from "./pages/LongRangePlan";
 import RetailForecast from "./pages/RetailForecast";
 import Products from "./pages/Products";
 import ProductsCatalog from "./pages/ProductsCatalog";
@@ -39,11 +43,6 @@ import DashboardGallery from "./pages/DashboardGallery";
 
 import WhatIfAnalysis from "./pages/WhatIfAnalysis";
 import InventoryProjections from "./pages/InventoryProjections";
-import NPIDashboard from "./pages/NPIDashboard";
-import NPIProductDetail from "./pages/NPIProductDetail";
-import NPIMilestones from "./pages/NPIMilestones";
-import NPIScenarios from "./pages/NPIScenarios";
-import NPIAnalytics from "./pages/NPIAnalytics";
 import SupplyWorkbench from "./pages/SupplyWorkbench";
 import SupplyNetworkVisualization from "./pages/SupplyNetworkVisualization";
 import SellThroughAnalytics from "./pages/SellThroughAnalytics";
@@ -60,7 +59,7 @@ import PurchaseOrderParametersPage from './pages/PurchaseOrderParametersPage';
 import InventoryPolicyReview from './pages/InventoryPolicyReview';
 import ThemeSettings from './pages/ThemeSettings';
 import Red from './pages/Red';
-import { LaunchLanding } from "./components/npi/Landing";
+import { LaunchLanding } from "./components/features/launches/pages/Landing";
 import { LaunchWizard } from "./components/features/launches/pages/Wizard";
 import SupplyPlanning from "./components/features/launches/pages/SupplyPlanning";
 import LaunchedProducts from "./components/features/launches/pages/LaunchedProducts";
@@ -68,8 +67,10 @@ import POAdministration from "./pages/POAdministration";
 import SupplyDashboard from "./pages/SupplyDashboard";
 import DashboardStudio from "./pages/DashboardStudio";
 import MetricsManagement from "./pages/MetricsManagement";
+import DimensionsManagement from "./pages/DimensionsManagement";
 import InterfaceStatus from "./pages/InterfaceStatus";
 import MasterDataProductos from "./pages/MasterDataProductos";
+import Inventarios from "./pages/Inventarios";
 import TransaccionesVentas from "./pages/TransaccionesVentas";
 import OutlierConfiguration from "./pages/OutlierConfiguration";
 import { FloatingChatbot } from "./components/FloatingChatbot";
@@ -132,6 +133,10 @@ const App = () => {
               <Route path="/planner-dashboard" element={<PlannerDashboard />} />
               <Route path="/demand-forecast" element={<DemandForecast />} />
               <Route path="/demand-workbench" element={<DemandWorkbench />} />
+              <Route path="/ai-ml-forecasting" element={<AIMLForecasting />} />
+              <Route path="/promotion-management" element={<PromotionManagement />} />
+              <Route path="/what-if-scenarios" element={<WhatIfScenarios />} />
+              <Route path="/long-range-plan" element={<LongRangePlan />} />
               <Route path="/retail-forecast" element={<RetailForecast />} />
               <Route path="/supply-workbench" element={<SupplyWorkbench />} />
               <Route path="/supply-network" element={<SupplyNetworkVisualization />} />
@@ -158,11 +163,6 @@ const App = () => {
               <Route path="/red" element={<AdminRoute><Red /></AdminRoute>} />
               <Route path="/vendor-assignments" element={<VendorAssignments />} />
               <Route path="/inventory-projections" element={<InventoryProjections />} />
-              <Route path="/npi-dashboard" element={<NPIDashboard />} />
-              <Route path="/npi-product/:id" element={<NPIProductDetail />} />
-              <Route path="/npi-milestones" element={<NPIMilestones />} />
-              <Route path="/npi-scenarios" element={<NPIScenarios />} />
-              <Route path="/npi-analytics" element={<NPIAnalytics />} />
               <Route path="/sell-through-analytics" element={<SellThroughAnalytics />} />
               <Route path="/forecast-reconciliation" element={<ForecastReconciliation />} />
               <Route path="/ag-data-grids" element={<DataGrids />} />
@@ -179,17 +179,18 @@ const App = () => {
               <Route path="/theme-settings" element={<ThemeSettings />} />
               <Route path="/ag-data-grids" element={<DataGrids />} />
               <Route path="/launches" element={<LaunchLanding />} />
-              <Route path="/npi-landing" element={<LaunchLanding />} />
               <Route path="/launches/new" element={<LaunchWizard />} />
               <Route path="/launches/:draftId" element={<LaunchWizard />} />
               <Route path="/supply-planning" element={<SupplyPlanning />} />
-              <Route path="/npi-followup" element={<LaunchedProducts />} />
+              <Route path="/launched-products" element={<LaunchedProducts />} />
               <Route path="/po-administration" element={<POAdministration />} />
               <Route path="/supply-dashboard" element={<SupplyDashboard />} />
               <Route path="/dashboard-studio" element={<DashboardStudio />} />
               <Route path="/metrics-management" element={<MetricsManagement />} />
+              <Route path="/dimensions-management" element={<DimensionsManagement />} />
               <Route path="/interface-status" element={<InterfaceStatus />} />
               <Route path="/master-data-productos" element={<MasterDataProductos />} />
+              <Route path="/inventarios" element={<Inventarios />} />
               <Route path="/transacciones-ventas" element={<TransaccionesVentas />} />
               <Route path="/outlier-configuration" element={<OutlierConfiguration />} />
               <Route path="/filter-test" element={<DynamicProductFilterExample />} />

@@ -43,7 +43,10 @@ export const simpleMetricsRegistry: Record<string, MetricDefinition> = {
       orderBy: ['product_name']
     }),
 
-    format: (value: number) => value.toLocaleString('es-MX'),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0';
+      return value.toLocaleString('es-MX');
+    },
     dimensions: ['product'],
 
     realtime: {
@@ -67,7 +70,10 @@ export const simpleMetricsRegistry: Record<string, MetricDefinition> = {
       orderBy: ['customer_name']
     }),
 
-    format: (value: number) => value.toLocaleString('es-MX'),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0';
+      return value.toLocaleString('es-MX');
+    },
     dimensions: ['customer'],
 
     realtime: {
@@ -92,7 +98,10 @@ export const simpleMetricsRegistry: Record<string, MetricDefinition> = {
       orderBy: ['quantity_on_hand.desc']
     }),
 
-    format: (value: number) => value.toLocaleString('es-MX'),
+    format: (value: number) => {
+      if (value === null || value === undefined || isNaN(value)) return '0';
+      return value.toLocaleString('es-MX');
+    },
     dimensions: ['product', 'location'],
 
     realtime: {

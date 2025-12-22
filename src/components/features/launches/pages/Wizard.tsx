@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import React, { useEffect, useState, useRef } from 'react';
+import { useParams, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
@@ -32,10 +32,15 @@ const steps = Object.keys(stepComponents) as Array<keyof typeof stepComponents>;
 
 export function LaunchWizard() {
   const { draftId } = useParams<{ draftId?: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  
+  // Check if we're on the /launches/new route
+  const isNewRoute = location.pathname === '/launches/new';
+  const hasCreatedDraftRef = useRef(false);
 
   const {
     currentStep,
@@ -75,11 +80,26 @@ export function LaunchWizard() {
   // Create new draft mutation
   const createDraftMutation = useMutation({
     mutationFn: launchService.createDraft,
-    onSuccess: (data) => {
-      navigate(`/launches/${data.id}`, { replace: true });
-      queryClient.invalidateQueries({ queryKey: ['launch-draft', data.id] });
+    onSuccess: async (data) => {
+      // Load the created draft and set it in the store
+      try {
+        const draft = await launchService.getDraft(data.id);
+        setCurrentDraft(draft);
+        queryClient.setQueryData(['launch-draft', data.id], draft);
+        // Navigate after setting the draft to avoid race conditions
+        navigate(`/launches/${data.id}`, { replace: true });
+      } catch (err) {
+        console.error('Failed to load created draft:', err);
+        toast({
+          title: 'Error',
+          description: 'Failed to load created draft',
+          variant: 'destructive',
+        });
+      }
     },
     onError: (error) => {
+      console.error('Failed to create draft:', error);
+      hasCreatedDraftRef.current = false; // Reset ref on error
       toast({
         title: 'Error',
         description: 'Failed to create draft',
@@ -109,12 +129,23 @@ export function LaunchWizard() {
 
   // Initialize draft
   useEffect(() => {
-    if (draftId === 'new' && !currentDraft) {
+    // Create new draft if on /launches/new route
+    if ((isNewRoute || draftId === 'new') && !currentDraft && !createDraftMutation.isPending && !hasCreatedDraftRef.current) {
+      hasCreatedDraftRef.current = true;
       createDraftMutation.mutate();
-    } else if (loadedDraft && loadedDraft.id !== currentDraft?.id) {
+      return;
+    }
+    
+    // Reset ref when we're no longer on the new route
+    if (!isNewRoute && draftId !== 'new') {
+      hasCreatedDraftRef.current = false;
+    }
+    
+    // Load existing draft if we have a draftId
+    if (loadedDraft && loadedDraft.id !== currentDraft?.id) {
       setCurrentDraft(loadedDraft);
     }
-  }, [draftId, loadedDraft]);
+  }, [isNewRoute, draftId, loadedDraft?.id, currentDraft?.id, createDraftMutation.isPending]);
 
   // Auto-save
   useEffect(() => {
@@ -158,7 +189,32 @@ export function LaunchWizard() {
     }
   };
 
-  if (createDraftMutation.isPending || (draftId !== 'new' && !currentDraft && !isError)) {
+  // Show loading state
+  if (createDraftMutation.isPending) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p>{t('common.loading')}</p>
+        </div>
+      </div>
+    );
+  }
+  
+  // Show loading if we're on new route and don't have a draft yet
+  if ((isNewRoute || draftId === 'new') && !currentDraft && !isError) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p>{t('common.loading')}</p>
+        </div>
+      </div>
+    );
+  }
+  
+  // Show loading if we're loading an existing draft
+  if (!currentDraft && draftId && draftId !== 'new' && !isNewRoute && !isError && !loadedDraft) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
@@ -182,6 +238,18 @@ export function LaunchWizard() {
     );
   }
 
+  // Final check: don't render if we don't have a draft
+  if (!currentDraft) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p>{t('common.loading')}</p>
+        </div>
+      </div>
+    );
+  }
+
   const currentStepIndex = getStepIndex(currentStep);
   const progress = ((currentStepIndex + 1) / steps.length) * 100;
   const StepComponent = stepComponents[currentStep];
@@ -195,7 +263,7 @@ export function LaunchWizard() {
             <BreadcrumbList>
               <BreadcrumbItem>
                 <BreadcrumbLink asChild>
-                  <Link to="/npi-landing">Commercial Planning</Link>
+                  <Link to="/launches">Commercial Planning</Link>
                 </BreadcrumbLink>
               </BreadcrumbItem>
               <BreadcrumbSeparator />
@@ -222,7 +290,7 @@ export function LaunchWizard() {
           <div className="mb-6">
             <div className="flex items-center justify-between mb-2">
               <h1 className="text-2xl font-bold">
-                {currentDraft.basics.name || t('launch.title')}
+                {currentDraft?.basics?.name || t('launch.title')}
               </h1>
               <span className="text-sm text-muted-foreground">
                 {t('wizard.progress', { current: currentStepIndex + 1, total: steps.length })}
@@ -264,8 +332,8 @@ export function LaunchWizard() {
                 </Button>
               ) : (
                 <Button
-                  onClick={() => navigate(`/launches/${currentDraft.id}/review`)}
-                  disabled={!isStepComplete(currentStep)}
+                  onClick={() => currentDraft && navigate(`/launches/${currentDraft.id}/review`)}
+                  disabled={!isStepComplete(currentStep) || !currentDraft}
                 >
                   {t('review.title')}
                 </Button>

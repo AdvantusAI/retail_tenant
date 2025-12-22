@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, Suspense, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -6,11 +6,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
 import { LiveWidget } from '@/components/live-dashboard';
 import { DashboardBuilder } from '@/components/dashboard-builder';
 import { ShareDashboardDialog } from '@/components/sharing';
 import { WidgetConfig, DashboardConfig } from '@/semantic-layer/types';
 import { getAllMetrics, getMetricCategories } from '@/semantic-layer/registry';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   LayoutDashboard,
   Plus,
@@ -24,7 +26,8 @@ import {
   Calendar,
   TrendingUp,
   Package,
-  Users
+  Users,
+  ArrowLeft
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -336,7 +339,28 @@ export default function DashboardStudio() {
         {/* Preview Tab */}
         <TabsContent value="preview" className="space-y-4">
           {selectedDashboard && (
-            <DashboardPreview dashboard={selectedDashboard} />
+            <DashboardPreview 
+              dashboard={selectedDashboard}
+              onEdit={() => {
+                // If we're previewing from builder, editingDashboard should already be set
+                if (editingDashboard && editingDashboard.id === selectedDashboard.id) {
+                  // Just switch back to builder tab
+                  setActiveTab('builder');
+                } else {
+                  // Find the dashboard in userDashboards to get full data
+                  const dashboardData = userDashboards?.find(
+                    (d: any) => d.dashboard_config.id === selectedDashboard.id
+                  );
+                  if (dashboardData) {
+                    editDashboard(dashboardData);
+                  } else {
+                    // If it's a new dashboard being previewed, set it as editing
+                    setEditingDashboard(selectedDashboard);
+                    setActiveTab('builder');
+                  }
+                }
+              }}
+            />
           )}
         </TabsContent>
       </Tabs>
@@ -443,8 +467,12 @@ function TemplateCard({ template, onUse, onPreview }: any) {
   );
 }
 
-// Dashboard Preview Component
-function DashboardPreview({ dashboard }: { dashboard: DashboardConfig }) {
+// Dashboard Preview Component with optimized rendering
+function DashboardPreview({ dashboard, onEdit }: { dashboard: DashboardConfig; onEdit?: () => void }) {
+  // Memoize widgets to prevent unnecessary re-renders
+  const widgets = useMemo(() => dashboard.widgets || [], [dashboard.widgets]);
+  const globalFilters = useMemo(() => dashboard.globalFilters, [dashboard.globalFilters]);
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -452,29 +480,63 @@ function DashboardPreview({ dashboard }: { dashboard: DashboardConfig }) {
           <h2 className="text-2xl font-bold">{dashboard.name}</h2>
           <p className="text-gray-500">{dashboard.description}</p>
         </div>
-        <Button variant="outline" className="gap-2">
-          <Save className="h-4 w-4" />
-          Guardar Cambios
-        </Button>
+        <div className="flex gap-2">
+          {onEdit && (
+            <Button variant="outline" className="gap-2" onClick={onEdit}>
+              <ArrowLeft className="h-4 w-4" />
+              Volver a Editar
+            </Button>
+          )}
+          <Button variant="outline" className="gap-2">
+            <Save className="h-4 w-4" />
+            Guardar Cambios
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        {dashboard.widgets.map((widget: WidgetConfig) => (
-          <div
+        {widgets.map((widget: WidgetConfig) => (
+          <WidgetWrapper
             key={widget.id}
-            className={`col-span-${widget.gridPosition?.w || 6}`}
-            style={{
-              gridColumn: `span ${widget.gridPosition?.w || 6}`
-            }}
-          >
-            <LiveWidget
-              widget={widget}
-              realtime={widget.realtime}
-              globalFilters={dashboard.globalFilters}
-            />
-          </div>
+            widget={widget}
+            globalFilters={globalFilters}
+          />
         ))}
       </div>
+    </div>
+  );
+}
+
+// Wrapper component for lazy loading widgets
+function WidgetWrapper({ widget, globalFilters }: { widget: WidgetConfig; globalFilters?: Record<string, any> }) {
+  const colSpan = widget.gridPosition?.w || 6;
+  
+  return (
+    <div
+      className={`col-span-${colSpan}`}
+      style={{
+        gridColumn: `span ${colSpan}`
+      }}
+    >
+      <Suspense
+        fallback={
+          <Card className="h-full">
+            <CardHeader>
+              <Skeleton className="h-6 w-32" />
+              <Skeleton className="h-4 w-48 mt-2" />
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-64 w-full" />
+            </CardContent>
+          </Card>
+        }
+      >
+        <LiveWidget
+          widget={widget}
+          realtime={widget.realtime}
+          globalFilters={globalFilters}
+        />
+      </Suspense>
     </div>
   );
 }

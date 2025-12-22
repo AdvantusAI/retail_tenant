@@ -10,9 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { WidgetConfig } from '@/semantic-layer/types';
+import { WidgetConfig, MetricSeries } from '@/semantic-layer/types';
 import { getAllMetrics, getMetricCategories } from '@/semantic-layer/registry';
-import { X, Settings, Sparkles } from 'lucide-react';
+import { X, Settings, Sparkles, Plus, Trash2 } from 'lucide-react';
 
 interface WidgetConfiguratorProps {
   widget: WidgetConfig | null;
@@ -188,6 +188,127 @@ export function WidgetConfigurator({ widget, onUpdate, onClose }: WidgetConfigur
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Multiple Series Configuration */}
+              {(localConfig.chartType === 'line' || localConfig.chartType === 'bar' || localConfig.chartType === 'area') && (
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label>Series (Múltiples Métricas)</Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const currentSeries = localConfig.metricIds || [];
+                        
+                        // Add new series - always add just one
+                        const newSeries: MetricSeries = {
+                          metricId: localConfig.metricId || 'forecast_accuracy',
+                          name: undefined,
+                          chartType: localConfig.chartType || 'line' // Default to widget's chart type
+                        };
+                        
+                        handleUpdate('metricIds', [...currentSeries, newSeries]);
+                      }}
+                      className="h-7 px-2"
+                    >
+                      <Plus className="h-3 w-3 mr-1" />
+                      Agregar Serie
+                    </Button>
+                  </div>
+                  
+                  {localConfig.metricIds && localConfig.metricIds.length > 0 ? (
+                    <div className="space-y-2">
+                      {localConfig.metricIds.map((series, index) => {
+                        const seriesMetric = allMetrics.find(m => m.id === series.metricId);
+                        return (
+                          <div key={index} className="p-2 border rounded-lg space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-medium">Serie {index + 1}</span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  const updated = localConfig.metricIds!.filter((_, i) => i !== index);
+                                  handleUpdate('metricIds', updated.length > 0 ? updated : undefined);
+                                }}
+                                className="h-6 w-6 p-0 text-red-600"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </div>
+                            <Select
+                              value={series.metricId}
+                              onValueChange={(value) => {
+                                const updated = [...(localConfig.metricIds || [])];
+                                updated[index] = { ...updated[index], metricId: value };
+                                handleUpdate('metricIds', updated);
+                              }}
+                            >
+                              <SelectTrigger className="h-8">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {allCategories.map(category => {
+                                  const categoryMetrics = allMetrics.filter(m => m.category === category);
+                                  if (categoryMetrics.length === 0) return null;
+                                  return (
+                                    <div key={category}>
+                                      <div className="px-2 py-1 text-xs font-semibold text-gray-500">
+                                        {category}
+                                      </div>
+                                      {categoryMetrics.map(metric => (
+                                        <SelectItem key={metric.id} value={metric.id}>
+                                          {metric.name}
+                                        </SelectItem>
+                                      ))}
+                                    </div>
+                                  );
+                                })}
+                              </SelectContent>
+                            </Select>
+                            <Input
+                              placeholder="Nombre personalizado (opcional)"
+                              value={series.name || ''}
+                              onChange={(e) => {
+                                const updated = [...(localConfig.metricIds || [])];
+                                updated[index] = { ...updated[index], name: e.target.value || undefined };
+                                handleUpdate('metricIds', updated);
+                              }}
+                              className="h-8"
+                            />
+                            <div>
+                              <Label className="text-xs">Tipo de Visualización</Label>
+                              <Select
+                                value={series.chartType || localConfig.chartType || 'line'}
+                                onValueChange={(value: any) => {
+                                  const updated = [...(localConfig.metricIds || [])];
+                                  updated[index] = { ...updated[index], chartType: value as any };
+                                  handleUpdate('metricIds', updated);
+                                }}
+                              >
+                                <SelectTrigger className="h-8">
+                                  <SelectValue placeholder="Tipo de visualización" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="line">Línea</SelectItem>
+                                  <SelectItem value="bar">Barras</SelectItem>
+                                  <SelectItem value="area">Área</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-gray-500">
+                      Usa una sola métrica o agrega múltiples series para comparar métricas en el mismo gráfico
+                    </p>
+                  )}
+                </div>
+              )}
 
               {/* Dimensions */}
               {selectedMetric && selectedMetric.dimensions.length > 0 && (
